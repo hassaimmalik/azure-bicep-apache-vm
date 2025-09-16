@@ -1,0 +1,51 @@
+name: oidc-smoke
+on:
+  workflow_dispatch:
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    environment: dev
+    permissions:
+      id-token: write   # required for OIDC
+      contents: read
+
+    env:
+      RG_NAME: rg-web-dev   # <-- set to your RG
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Azure login (OIDC)
+        uses: azure/login@v2
+        with:
+          client-id:       ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id:       ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Sanity check
+        run: |
+          az account show
+          az group show -n "$RG_NAME" -o table
+
+      - name: Show Bicep version
+        run: az bicep version
+
+      - name: Build Bicep (compile only)
+        run: az bicep build --file infra/smoke.bicep
+
+      - name: Validate template (no deploy)
+        run: |
+          az deployment group validate \
+            --resource-group "$RG_NAME" \
+            --mode Incremental \
+            --name smoke-validate-${{ github.run_id }} \
+            --template-file infra/smoke.bicep
+
+      - name: What-if (expect no changes)
+        run: |
+          az deployment group what-if \
+            --resource-group "$RG_NAME" \
+            --name smoke-whatif-${{ github.run_id }} \
+            --template-file infra/smoke.bicep
